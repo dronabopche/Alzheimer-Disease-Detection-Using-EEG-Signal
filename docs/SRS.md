@@ -1,142 +1,206 @@
 # Software Requirements Specification (SRS)
 
 ## Project Title
-Alzheimer's Disease Detection Using Electrocardiogram (ECG) Signals
+Cognitive Status Decision-Support System (CSDSS): EEG- and ECG-Based Detection of Alzheimer's Disease and Mild Cognitive Impairment
 
 ---
 
 ## 1. Introduction
 
 ### 1.1 Purpose
-This document provides a formal Software Requirements Specification (SRS) for the minor project titled "Alzheimer's Disease Detection Using Electrocardiogram (ECG) Signals". It defines the functional and non-functional requirements, system architecture, data processing pipeline, and verification criteria for academic evaluation and clinical research deployment.
+This Software Requirements Specification (SRS) defines the functional and non-functional requirements for the Cognitive Status Decision-Support System (CSDSS), a software system that processes electroencephalography (EEG) and electrocardiography (ECG) recordings to support the detection of Alzheimer's disease (AD) and mild cognitive impairment (MCI). The requirements in this document are derived from a consolidated analysis of three reference research works:
+1. Cejnek, M., Vysata, O., Valis, M., Bukovsky, I. (2021). Novelty detection-based approach for Alzheimer's disease and mild cognitive impairment diagnosis from EEG. *Medical & Biological Engineering & Computing*, 59, 2287-2296.
+2. Wang, Y., Huang, N., Mammone, N., Cecchi, M., Zhang, X. (2026). LEAD: An EEG Foundation Model for Alzheimer's Disease Detection. *arXiv:2502.01678v4*.
+3. Geng, D., Wang, Q., Zheng, W., Yin, Y., Xu, P., Xu, G. (2025). ECG- and HRV-Based Hybrid Architecture: Early Detection of Alzheimer's Disease and Mild Cognitive Impairment. *Applied Sciences*, 15(23), 12555.
 
-### 1.2 Scope of the Project
-The software system processes raw single-lead or multi-lead electrocardiogram (ECG) time-series data to detect early autonomic nervous system (ANS) degradation associated with Alzheimer's Disease (AD) and Mild Cognitive Impairment (MCI). The pipeline incorporates:
-- Raw signal acquisition and bandpass/notch filtering.
-- R-peak detection and RR interval time series extraction.
-- Feature extraction across Time-Domain, Frequency-Domain, and Non-Linear Dynamical domains.
-- Dual classification pipelines:
-  1. Handcrafted feature-based Machine Learning models (Random Forest, Support Vector Machine, Gradient Boosting).
-  2. End-to-end Deep Learning models (1D Convolutional Neural Network coupled with Bidirectional Long Short-Term Memory, 1D-CNN + BiLSTM).
-- Model evaluation, validation metrics, and diagnostic reporting.
+### 1.2 Document Conventions
+- Functional requirements are identified as FR-01, FR-02, ..., FR-12.
+- Non-functional requirements are identified as NFR-01, NFR-02, ..., NFR-12.
+- Use cases are identified as UC-01, UC-02, UC-03.
+- Priority levels follow the scale: High, Medium, Low.
+- Keywords 'shall' denote mandatory requirements and 'should' denote recommended requirements.
 
-### 1.3 Definitions, Acronyms, and Abbreviations
-- **AD**: Alzheimer's Disease
-- **ANS**: Autonomic Nervous System
-- **BiLSTM**: Bidirectional Long Short-Term Memory
-- **CAN**: Central Autonomic Network
-- **CNN**: Convolutional Neural Network
-- **CWT**: Continuous Wavelet Transform
-- **DFA**: Detrended Fluctuation Analysis
-- **ECG**: Electrocardiogram
-- **HC**: Healthy Control
-- **HF**: High Frequency band (0.15 - 0.40 Hz)
-- **HRV**: Heart Rate Variability
-- **LF**: Low Frequency band (0.04 - 0.15 Hz)
-- **MCI**: Mild Cognitive Impairment
-- **pNN50**: Percentage of successive RR intervals that differ by more than 50 ms
-- **PSD**: Power Spectral Density
-- **QRS**: Ventricular depolarization complex on ECG
-- **RMSSD**: Root Mean Square of Successive Differences
-- **ROC-AUC**: Receiver Operating Characteristic - Area Under Curve
-- **SDNN**: Standard Deviation of NN/RR intervals
-- **SRS**: Software Requirements Specification
-- **VLF**: Very Low Frequency band (0.0033 - 0.04 Hz)
+### 1.3 Intended Audience
+This document is intended for software developers and system architects implementing the CSDSS; biomedical/data-science engineers responsible for feature-extraction and classification models; quality-assurance staff verifying the system; and clinical stakeholders (neurologists, EEG/ECG technicians).
 
-### 1.4 References
-- IEEE Std 830-1998: Recommended Practice for Software Requirements Specifications.
-- Task Force of the European Society of Cardiology and the North American Society of Pacing and Electrophysiology (1996). Heart rate variability: standards of measurement, physiological interpretation, and clinical use. *Circulation*, 93(5), 1043-1065.
-- Allan, L. M., et al. (2007). Autonomic dysfunction in dementia. *The British Journal of Psychiatry*, 190(2), 177-178.
-- Pan, J., & Tompkins, W. J. (1985). A real-time QRS detection algorithm. *IEEE Transactions on Biomedical Engineering*, (3), 230-236.
+### 1.4 Product Scope
+The CSDSS ingests raw EEG and/or ECG recordings, applies preprocessing and artifact handling, extracts features (ELBND novelty detection, Transformer-based foundation-model embeddings, and ECG/HRV handcrafted features with a residual-CNN deep-feature branch), classifies recording segments into diagnostic categories (Normal Control / MCI / AD / FTD), aggregates segment-level predictions into a subject-level result, and presents this result to a clinician through a reporting interface. The CSDSS is a decision-support tool providing supporting evidence to qualified clinicians.
 
 ---
 
 ## 2. Overall Description
 
 ### 2.1 Product Perspective
-The system operates as an end-to-end computational pipeline developed in Python. It can be executed via modular command-line scripts, Python API imports, or interactive Jupyter notebooks. It interfaces with standard medical time-series formats (WFDB, CSV, NumPy, MAT).
+The CSDSS is a self-contained decision-support system designed to interoperate with existing EEG/ECG acquisition hardware (10-20 electrode placement standard and combined 21-channel EEG/ECG systems) and modeling techniques developed in the reference works.
 
 ### 2.2 Product Functions
-1. **Signal Ingestion**: Read raw ECG records with configurable sampling frequencies (default: 250 Hz / 360 Hz / 500 Hz).
-2. **Noise Filtering & Denoising**:
-   - Zero-phase 4th-order Butterworth bandpass filter (0.5 Hz - 45.0 Hz).
-   - Notch filter (50 Hz or 60 Hz) for power-line interference suppression.
-   - Baseline wander elimination.
-3. **QRS Complex Detection**: Locate R-peaks and compute instantaneous RR intervals (tachogram).
-4. **HRV Feature Engineering**:
-   - Time-Domain: Mean RR, SDNN, RMSSD, pNN50, pNN20, Mean HR, STD HR.
-   - Frequency-Domain: VLF Power, LF Power, HF Power, Total Power, LF/HF Ratio, Normalized LF (nu), Normalized HF (nu).
-   - Non-Linear Dynamics: Poincaré parameters (SD1, SD2, SD1/SD2 ratio, ellipse area), Sample Entropy (SampEn), Approximate Entropy (ApEn).
-5. **Machine Learning Classification**: Train and evaluate supervised classifiers with cross-validation.
-6. **Deep Learning Classification**: Train 1D-CNN + BiLSTM neural network directly on filtered raw segments.
-7. **Diagnostic Performance Reporting**: Generate Confusion Matrices, Classification Reports (Accuracy, Precision, Recall, F1-Score), and ROC-AUC curves.
+- Recording ingestion and metadata validation (FR-01).
+- Signal preprocessing and artifact handling (FR-02, FR-03).
+- Signal segmentation into analysis windows (FR-04).
+- Segment-level feature extraction for EEG (FR-05) and ECG/HRV (FR-06).
+- Feature fusion and segment-level classification (FR-07).
+- Subject-level aggregation and confidence scoring (FR-08).
+- Subject-level diagnostic report generation (FR-09).
+- Model training, cross-validation, and performance evaluation (FR-10).
+- Model and dataset repository management (FR-11).
+- Single- or multi-modality pipeline configuration (FR-12).
 
-### 2.3 User Characteristics
-- Academic researchers and biomedical engineering students analyzing ECG biosignals.
-- Data scientists evaluating autonomic biomarkers in neurological disorders.
-- Healthcare researchers exploring non-invasive computational screening tools.
+### 2.3 User Classes and Characteristics
+- **Clinician (Neurologist / Clinical Neurophysiologist):** Primary consumer of subject-level diagnostic reports.
+- **EEG/ECG Technician:** Responsible for recording acquisition, upload, and initial quality control.
+- **Researcher / Data Scientist:** Configures, trains, retrains, and validates feature-extraction and classification models.
+- **System Administrator:** Manages deployment, user access control, and data retention policies.
 
 ### 2.4 Operating Environment
-- Operating System: Linux, macOS, or Windows (64-bit).
-- Python Runtime: Python 3.9, 3.10, or 3.11.
-- Compute: CPU (minimum 4 cores recommended) or CUDA-enabled GPU for accelerated neural network training.
-- Memory: Minimum 8 GB RAM (16 GB recommended for large cohort records).
+- Software: Python 3.9+, PyTorch (for LEAD-style Transformer and EHANet-style CNN+HRV branches), NumPy, SciPy, pandas, and adaptive filtering routines (equivalent to Padasip for ELBND).
+- Hardware (Inference / Lightweight branch): General-purpose workstation CPU.
+- Hardware (Foundation Model Training / Fine-Tuning): GPU-accelerated hardware.
+
+### 2.5 Design and Implementation Constraints
+- Support international 10-20 electrode placement standard.
+- Support heterogeneous sampling rates (128 Hz, 200 Hz, 256 Hz, 500 Hz, 1000 Hz).
+- Subject-independent cross-validation protocols avoiding subject-level data leakage.
+- HRV feature extraction requires a minimum recording duration (at least 5 minutes per clinical standards).
 
 ---
 
-## 3. Specific System Requirements
+## 3. Functional Requirements
 
-### 3.1 Functional Requirements
+### FR-01: Recording Ingestion
+- **Requirement Name:** Ingest raw EEG/ECG recording.
+- **Description:** Accept raw, continuous, digitised EEG and/or ECG recordings together with metadata (sampling rate, channel montage/count, subject identifier).
+- **Inputs:** Raw signal file(s), sampling rate, channel labels, subject/session identifier.
+- **Processing:** Validate file integrity and metadata completeness; reject or flag incomplete submissions.
+- **Expected Output:** Stored, validated recording entry available for preprocessing.
+- **Actors:** EEG/ECG Technician, Acquisition Device (automated upload).
+- **Priority:** High.
 
-- **FR-1: Data Ingestion**
-  - FR-1.1: The system shall parse CSV files containing single-lead or multi-lead ECG voltage data.
-  - FR-1.2: The system shall support WFDB record formats (`.dat`, `.hea`).
-  - FR-1.3: The system shall provide an automated synthetic/benchmark ECG generator for reproducibility and automated testing.
+### FR-02: Signal Preprocessing
+- **Requirement Name:** Preprocess raw signal.
+- **Description:** Apply notch filtering (50/60 Hz), band-pass filtering, re-referencing, resampling to configurable target sampling rate, linear detrending for EEG, and artifact correction for ECG.
+- **Inputs:** Validated raw recording.
+- **Processing:** Apply filter chain; downsample/upsample; detrend signals.
+- **Expected Output:** Cleaned, resampled signal ready for artifact handling.
+- **Priority:** High.
 
-- **FR-2: Preprocessing and Signal Conditioning**
-  - FR-2.1: The system shall remove high-frequency electromyographic (EMG) noise and low-frequency motion artifacts using a Butterworth bandpass filter.
-  - FR-2.2: The system shall remove powerline interference using an IIR notch filter.
-  - FR-2.3: The system shall normalize signals using Z-score or min-max normalization.
+### FR-03: Artifact Detection and Handling
+- **Requirement Name:** Detect and handle signal artifacts.
+- **Description:** Detect ocular, muscular, motion, electrode, or line-noise artifacts; apply ICLabel/ICA-based rejection for EEG or amplitude-threshold cycle-level stitching for ECG.
+- **Inputs:** Preprocessed signal.
+- **Expected Output:** Artifact-cleaned signal and log of removed/flagged segments.
+- **Priority:** High.
 
-- **FR-3: Peak Detection and Signal Segmentation**
-  - FR-3.1: The system shall detect R-peaks using an implementation of the Pan-Tompkins algorithm or derivative peak-finding method.
-  - FR-3.2: The system shall extract RR intervals and reject ectopic/physiological outliers.
-  - FR-3.3: The system shall segment continuous signals into fixed-length windows (e.g., 10 seconds or 30 seconds) with configurable overlap.
+### FR-04: Signal Segmentation
+- **Requirement Name:** Segment signal into analysis windows.
+- **Description:** Divide continuous recording into fixed-length analysis windows with configurable overlap (e.g., 1000-sample segments in ELBND; 1-4 second patches in LEAD; 10-60 second windows in EHANet).
+- **Inputs:** Cleaned signal, window length, overlap ratio.
+- **Expected Output:** Labelled signal segments per subject.
+- **Priority:** High.
 
-- **FR-4: Feature Extraction**
-  - FR-4.1: The system shall compute statistical time-domain features from RR intervals.
-  - FR-4.2: The system shall compute frequency-domain features using Welch's Power Spectral Density (PSD) estimation across VLF, LF, and HF bands.
-  - FR-4.3: The system shall compute non-linear dynamics including Poincaré plot descriptors and Sample Entropy.
+### FR-05: EEG Feature Extraction
+- **Requirement Name:** Extract EEG-based features.
+- **Description:** Compute per-segment and channel ELBND novelty descriptors via adaptive linear predictive filtering or learned embeddings from a gated temporal-spatial Transformer backbone (LEAD-style).
+- **Inputs:** EEG segments, channel configuration, selected method.
+- **Expected Output:** Feature vector or embedding per EEG segment.
+- **Priority:** High.
 
-- **FR-5: Model Training and Validation**
-  - FR-5.1: The system shall implement stratified K-fold cross-validation.
-  - FR-5.2: The system shall train Random Forest, Support Vector Machine, and Gradient Boosting models.
-  - FR-5.3: The system shall train a PyTorch 1D-CNN + BiLSTM deep learning model.
-  - FR-5.4: The system shall save trained model checkpoints to the `models/` directory.
+### FR-06: ECG/HRV Feature Extraction
+- **Requirement Name:** Extract ECG sequence and HRV features.
+- **Description:** Detect R-peaks (Pan-Tompkins algorithm), extract RR intervals, derive time-domain, frequency-domain (Welch PSD), and nonlinear HRV metrics (SD1, SD2, FuzzyEn, SampEn, heart rate fragmentation), alongside deep sequence embeddings via 1D residual CNN.
+- **Inputs:** ECG segments.
+- **Expected Output:** HRV feature vector and deep ECG embedding per segment.
+- **Priority:** High.
 
-- **FR-6: Evaluation and Visualization**
-  - FR-6.1: The system shall output accuracy, sensitivity (recall), specificity, precision, F1-score, and ROC-AUC.
-  - FR-6.2: The system shall save visual confusion matrices and ROC curves as figures.
+### FR-07: Feature Fusion and Segment-Level Classification
+- **Requirement Name:** Fuse features and classify segment.
+- **Description:** Classify each segment into diagnostic categories (Normal Control, MCI, AD, and optionally FTD) using single stream or cross-attention fusion of deep and handcrafted features.
+- **Inputs:** EEG feature vector and/or ECG/HRV feature vector and deep embedding.
+- **Expected Output:** Segment-level class probabilities.
+- **Priority:** High.
 
-### 3.2 Non-Functional Requirements
+### FR-08: Subject-Level Aggregation
+- **Requirement Name:** Aggregate segment-level predictions to subject level.
+- **Description:** Combine all segment-level predictions for a subject into a unified diagnostic result using majority voting, soft voting/probability averaging, or threshold comparison.
+- **Inputs:** Set of segment-level predictions for a subject.
+- **Expected Output:** Single subject-level diagnostic label and confidence score.
+- **Priority:** High.
 
-- **NFR-1: Modularity and Maintainability**
-  - The codebase shall adhere to PEP 8 standards with dedicated modules for preprocessing, feature extraction, data loading, model definition, training, and evaluation.
+### FR-09: Report Generation
+- **Requirement Name:** Generate subject-level report.
+- **Description:** Generate human-readable reports presenting predicted diagnostic category, confidence scores, supporting biomarker summaries (HRV values, channel novelty), and clinical decision-support disclaimers.
+- **Inputs:** Subject-level result, supporting feature summaries.
+- **Expected Output:** Subject-level report (viewable on-screen or exportable).
+- **Priority:** High.
 
-- **NFR-2: Performance and Latency**
-  - Preprocessing and feature extraction for a 10-minute ECG recording shall execute within 2.0 seconds on standard consumer hardware.
-  - Deep learning inference per 10-second segment shall execute in under 50 milliseconds.
+### FR-10: Model Training, Validation and Cross-Validation
+- **Requirement Name:** Train and validate classification models.
+- **Description:** Support subject-independent cross-validation protocols (leave-p-out, stratified subject-wise 80%/10%/10% splits) and report standard metrics (sensitivity, specificity, accuracy, precision, F1-score, AUROC, AUPRC) at both segment and subject levels.
+- **Inputs:** Labelled dataset, validation configuration.
+- **Expected Output:** Trained model artifacts and evaluation reports.
+- **Priority:** Medium.
 
-- **NFR-3: Portability and Dependencies**
-  - The system shall run on standard Python virtual environments without requiring proprietary third-party commercial toolboxes.
+### FR-11: Model and Dataset Management
+- **Requirement Name:** Manage models and datasets.
+- **Description:** Store, version, and retrieve trained model artifacts and dataset metadata; associate subject-level results with exact model versions used.
+- **Inputs:** Trained model artifacts, dataset metadata.
+- **Expected Output:** Queryable model repository.
+- **Priority:** Medium.
 
-- **NFR-4: Reproducibility**
-  - The system shall fix random seeds across NumPy, PyTorch, and Scikit-Learn to guarantee deterministic results.
+### FR-12: Multi-Modality Configuration (Proposed)
+- **Requirement Name:** Configure single- or multi-modality operation.
+- **Description:** Allow configuration of EEG-only, ECG/HRV-only, or fused multi-modal classification pipelines.
+- **Inputs:** Available recording modalities, configuration settings.
+- **Expected Output:** Configured classification pipeline.
+- **Priority:** Low (proposed extension).
 
 ---
 
-## 4. Verification and Acceptance Criteria
-- Unit compilation without syntax errors.
-- Successful end-to-end execution of both ML and DL training pipelines on benchmark data.
-- Generation of performance metrics and diagnostic visualizations.
-- Comprehensive documentation adhering strictly to zero-emoji formatting.
+## 4. Non-Functional Requirements
+
+- **NFR-01 (Performance):** Approach reported literature benchmarks (~89-91% sensitivity/specificity for single-channel EEG ELBND; ~87% subject-level accuracy for AD vs. NC ECG/HRV EHANet; up to 100% on binary LEAD benchmarks).
+- **NFR-02 (Reliability):** Subject-level aggregation shall stabilize and reduce prediction variance relative to segment-level predictions.
+- **NFR-03 (Availability):** Operational availability during clinical workflows.
+- **NFR-04 (Security):** Role-based access control for raw recordings, extracted features, and clinical reports.
+- **NFR-05 (Privacy):** Anonymization and data-protection adherence for subject demographic and physiological records.
+- **NFR-06 (Scalability):** Scale to large multi-center cohorts (>2,000 subjects) without architectural redesign.
+- **NFR-07 (Maintainability):** Modular architecture permitting independent substitution of feature extraction or classification backbones.
+- **NFR-08 (Usability):** Intuitive clinician-facing interface requiring no programming or data science expertise.
+- **NFR-09 (Compatibility):** Support heterogeneous acquisition devices and sampling rates without code alteration.
+- **NFR-10 (Data Integrity):** End-to-end traceability linking reports to raw recordings, feature sets, and model versions.
+- **NFR-11 (Backup & Recovery):** Scheduled backup and restoration capabilities for data and model weights.
+- **NFR-12 (Logging & Monitoring):** Comprehensive logging of artifact removal, model inference, and cross-validation metrics.
+
+---
+
+## 5. Use Cases
+
+### UC-01: Submit and Classify a New Recording
+- **Actor:** EEG/ECG Technician.
+- **Main Flow:**
+  1. Technician uploads raw recording and metadata (FR-01).
+  2. System validates, preprocesses (FR-02), and handles artifacts (FR-03).
+  3. System segments signal (FR-04) and extracts features (FR-05/FR-06).
+  4. System executes segment classification (FR-07) and subject aggregation (FR-08).
+  5. System generates clinical report (FR-09) and notifies clinician.
+
+### UC-02: Review Subject-Level Report
+- **Actor:** Clinician.
+- **Main Flow:**
+  1. Clinician opens subject report.
+  2. System displays predicted category, confidence score, and supporting biomarker summaries.
+  3. Clinician reviews evidence and records clinical assessment.
+
+### UC-03: Train or Retrain a Classification Model
+- **Actor:** Researcher / Data Scientist.
+- **Main Flow:**
+  1. Researcher selects dataset and feature extraction/model architecture.
+  2. Researcher configures subject-independent validation protocol (FR-10).
+  3. System partitions data by subject, trains model, computes metrics, and persists artifact in model repository (FR-11).
+
+---
+
+## 6. Acceptance Criteria
+- Successful ingestion, preprocessing, segmentation, and feature extraction across standard EEG and ECG formats.
+- Production of subject-level classification and confidence scores for AD vs. Control tasks matching reference literature levels.
+- Verification that subject-level aggregation improves classification stability over segment-level predictions.
+- Automated generation of structured clinical reports with full error logging for invalid recordings.

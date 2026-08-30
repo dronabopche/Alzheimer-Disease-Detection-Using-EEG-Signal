@@ -1,37 +1,42 @@
-# Research Papers and Literature Repository
+# Research Papers and Project Reports Repository
 
-This directory contains reference papers, literature reviews, and base paper metadata for the minor project: **Alzheimer's Disease Detection Using ECG Signals**.
-
----
-
-## Base Papers and References
-
-### 1. Autonomic Dysfunction and Heart Rate Variability in Alzheimer's Disease
-- **Reference**: Allan, L. M., Ballard, C. G., Allen, J., & Murray, A. (2007). *Autonomic dysfunction in dementia*. British Journal of Psychiatry, 190(2), 177-178.
-- **Summary**: Demonstrates significant reduction in Heart Rate Variability (HRV) parameters in dementia patients compared to age-matched healthy controls.
-- **Key Insight**: Validates parasympathetic withdrawal and sympathovagal imbalance as early physiological biomarkers.
-
-### 2. Circadian Autonomic Tone in Neurodegenerative Disorders
-- **Reference**: Zulli, R., Nicosia, F., Borroni, B., et al. (2005). *QT dispersion and heart rate variability in patients with Alzheimer's disease and vascular dementia*. Journal of the American Geriatrics Society, 53(12), 2135-2139.
-- **Summary**: 24-hour Holter monitoring demonstrating depressed High Frequency (HF) power and altered LF/HF ratios in Alzheimer's cohorts.
-
-### 3. Non-Linear Dynamical Complexity in Biosignals
-- **Reference**: Abásolo, D., Hornero, R., Espino, P., et al. (2008). *Analysis of regularity in the ECG of patients with Alzheimer's disease using Sample Entropy*. Physiological Measurement, 29(11), 1251.
-- **Summary**: Applies Sample Entropy (SampEn) and Approximate Entropy to identify diminished physiological complexity in cardiac dynamics of AD patients.
-
-### 4. Deep 1D Convolutional Networks for Raw ECG Classification
-- **Reference**: Hannun, A. Y., Rajpurkar, P., Haghpanahi, M., et al. (2019). *Cardiologist-level arrhythmia detection and classification in ambulatory electrocardiograms using a deep neural network*. Nature Medicine, 25(1), 65-69.
-- **Summary**: Foundational paper detailing 1D-CNN architectures for raw voltage classification without manual feature engineering.
-
-### 5. Hybrid CNN-BiLSTM Architectures for Time-Series Signals
-- **Reference**: Yao, Q., Wang, R., Fan, X., Liu, J., & Li, Y. (2020). *Multi-class arrhythmia detection from 12-lead ECG using a CNN-LSTM network*. IEEE Transactions on Biomedical Engineering, 67(8), 2197-2206.
-- **Summary**: Combines spatial representation learning (CNN) with temporal recurrent modeling (BiLSTM) for biosignal time-series.
+This directory contains reference research papers, literature reviews, base paper metadata, and project specification reports for the **EEG- and ECG-Based Detection of Alzheimer's Disease and Mild Cognitive Impairment** project (Cognitive Status Decision-Support System - CSDSS).
 
 ---
 
-## Recommended Folder Usage
+## Project Specification and Survey Reports
 
-Store downloaded PDF research papers in this folder for local reference.
-Recommended naming convention:
+### 1. Software Requirements Specification (SRS) Report
+- **File**: `Software_Requirements_Specification_CSDSS.pdf`
+- **Title**: EEG- and ECG-Based Detection of Alzheimer's Disease and Mild Cognitive Impairment: Software Requirements Specification
+- **System**: Cognitive Status Decision-Support System (CSDSS)
+- **Summary**: Comprehensive IEEE-inspired specification detailing Functional Requirements (FR-01 to FR-12), Non-Functional Requirements (NFR-01 to NFR-12), System Architecture, Layered Decomposition, Data Flow Diagrams, Data Entities, and Acceptance Criteria.
+
+### 2. Survey and System Analysis Report
+- **File**: `Survey_and_System_Analysis_Report.pdf`
+- **Title**: A Review of Physiological Signal Processing and Machine Learning Approaches for Early Diagnosis of Alzheimer's Disease and Mild Cognitive Impairment
+- **Summary**: Comprehensive analytical survey reviewing existing clinical diagnostic workflows, current limitations, stakeholder requirements, comparative matrix of reference models, gap analysis, feasibility analysis (technical, operational, economic), and risk assessments.
+
+---
+
+## Base Research Works
+
+### 1. Novelty Detection from EEG (ELBND Method)
+- **Reference**: Cejnek, M., Vysata, O., Valis, M., & Bukovsky, I. (2021). *Novelty detection-based approach for Alzheimer's disease and mild cognitive impairment diagnosis from EEG*. Medical & Biological Engineering & Computing, 59, 2287-2296.
+- **Key Contribution**: Computationally lightweight adaptive linear predictive filtering producing single-channel novelty descriptors for AD vs. Control classification without deep learning.
+
+### 2. EEG Foundation Model (LEAD)
+- **Reference**: Wang, Y., Huang, N., Mammone, N., Cecchi, M., & Zhang, X. (2026). *LEAD: An EEG Foundation Model for Alzheimer's Disease Detection*. arXiv:2502.01678v4 [cs.LG].
+- **Key Contribution**: Gated temporal-spatial Transformer pre-trained across 2,238 subjects from 9 public datasets, supporting heterogeneous channel montages and sampling rates.
+
+### 3. ECG/HRV Hybrid Deep-Learning Architecture (EHANet)
+- **Reference**: Geng, D., Wang, Q., Zheng, W., Yin, Y., Xu, P., & Xu, G. (2025). *ECG- and HRV-Based Hybrid Architecture: Early Detection of Alzheimer's Disease and Mild Cognitive Impairment*. Applied Sciences, 15(23), 12555.
+- **Key Contribution**: Combines 1D residual convolutional feature extraction on raw Lead-II ECG sequences with handcrafted HRV features fused through cross-attention.
+
+---
+
+## File Naming Guidelines
+
+Store additional downloaded research papers and study documents in this directory using standard nomenclature:
 - `YYYY_Author_TopicShortName.pdf`
-- Example: `2007_Allan_Autonomic_Dysfunction_Dementia.pdf`
+- Example: `2025_Geng_EHANet_ECG_HRV_Alzheimers.pdf`
