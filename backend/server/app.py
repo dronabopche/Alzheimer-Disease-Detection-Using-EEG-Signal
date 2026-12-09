@@ -24,25 +24,6 @@ from data_provider.uea import normalize_batch_ts
 
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, 'frontend')
 
-
-def _load_env_file(path):
-    if not os.path.isfile(path):
-        return
-    with open(path, 'r', encoding='utf-8') as f:
-        for raw in f:
-            line = raw.strip()
-            if not line or line.startswith('#') or '=' not in line:
-                continue
-            key, val = line.split('=', 1)
-            key = key.strip()
-            val = val.strip().strip('"').strip("'")
-            if key:
-                os.environ.setdefault(key, val)
-
-
-_load_env_file(os.path.join(PROJECT_ROOT, '.env'))
-_load_env_file(os.path.join(FRONTEND_DIR, '.env'))
-
 app = Flask(
     __name__,
     template_folder=os.path.join(FRONTEND_DIR, 'templates'),

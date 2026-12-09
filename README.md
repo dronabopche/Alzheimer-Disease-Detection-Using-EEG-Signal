@@ -54,7 +54,6 @@ Interactive 3D MNI / FreeSurfer cortical surface mesh (`frontend/public/models/m
 .
 ├── README.md
 ├── LICENSE
-├── .env                        # Shared backend host/port, CORS & API URL configuration
 ├── resources/                  # EEG research papers, datasets, screenshots & templates
 │   ├── docs/
 │   │   ├── images/             # Landing, studio & component documentation screenshots
@@ -64,7 +63,7 @@ Interactive 3D MNI / FreeSurfer cortical surface mesh (`frontend/public/models/m
 │       └── samples/            # Blank 16-channel EEG CSV upload template
 │
 ├── frontend/                   # Next.js + TypeScript (.tsx) + Tailwind CSS + Three.js UI
-│   ├── .env                    # Frontend NEXT_PUBLIC_BACKEND_URL / BACKEND_URL configuration
+│   ├── .env                    # Defines NEXT_PUBLIC_BACKEND_URL for API requests
 │   ├── public/models/          # MNI / FreeSurfer 3D cortical surface (mni_cortex.obj)
 │   └── src/
 │       ├── app/
@@ -104,10 +103,7 @@ Make sure Python dependencies (`pip install -r backend/requirements.txt`) and No
   npm --prefix frontend run dev
   ```
 
-Open **`http://localhost:3000`** in your browser. Frontend-to-backend requests are configured through `.env` (`frontend/.env` and `.env`):
-- `NEXT_PUBLIC_BACKEND_URL` — Full URL of the deployed or local Flask backend (used directly by all API requests in the frontend, e.g. `https://your-backend.onrender.com` on Vercel or `http://127.0.0.1:5000` locally).
-- `BACKEND_URL` — Fallback Next.js `/api/*` rewrite destination in `frontend/next.config.ts`.
-- `HOST` / `PORT` / `CORS_ORIGINS` — Backend server bind settings read by `backend/server/app.py`.
+Open **`http://localhost:3000`** in your browser. All frontend API requests connect to the backend via **`NEXT_PUBLIC_BACKEND_URL`** inside [`frontend/.env`](frontend/.env) (set to `http://127.0.0.1:5000` locally or your deployed backend URL on Vercel).
 
 ---
 
