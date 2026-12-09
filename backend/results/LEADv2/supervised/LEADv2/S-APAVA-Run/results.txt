@@ -1,0 +1,15 @@
+Model Setting: nh4_el4_dm128_df256_seed41  
+Sample-level results: 
+Validation results --- Accuracy: 0.67470, Precision: 0.69167, Recall: 0.62714, Specificity: 0.62714, F1: 0.61829, AUROC: 0.76546, AUPRC: 0.75281
+Test results --- Accuracy: 0.61995, Precision: 0.59897, Recall: 0.58229 Specificity: 0.58229, F1: 0.57877, AUROC: 0.70577, AUPRC: 0.66854
+
+Training Datasets: APAVA
+Test Datasets: APAVA
+Model_id: S-APAVA-Run; Model: LEADv2; Total Params: 1202050
+Average and std of validation and testing results over 1 runs
+Sample-level results: 
+Validation results --- Accuracy: 67.47+-0.00%, Precision: 69.17+-0.00%, Recall: 62.71+-0.00%, Specificity: 62.71+-0.00%, F1: 61.83+-0.00%, AUROC: 76.55+-0.00%, AUPRC: 75.28+-0.00%
+Test results --- Accuracy: 61.99+-0.00%, Precision: 59.90+-0.00%, Recall: 58.23+-0.00%, Specificity: 58.23+-0.00%, F1: 57.88+-0.00%, AUROC: 70.58+-0.00%, AUPRC: 66.85+-0.00%
+
+
+

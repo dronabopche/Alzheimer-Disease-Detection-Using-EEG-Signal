@@ -53,8 +53,7 @@ cover/
 .ipynb_checkpoints
 */.ipynb_checkpoints/*
 
-# Environments
-.env
+# Python virtual environments
 .venv
 env/
 venv/
@@ -70,11 +69,8 @@ venv.bak/
 *~
 .DS_Store
 
-# Large datasets and raw recording files (keep folder structure via .gitkeep)
-data/raw/*
-!data/raw/.gitkeep
-data/processed/*
-!data/processed/.gitkeep
+# Training datasets (excluded to keep GitHub repo slim; refer to resources/data/README.md)
+resources/data/eeg/*
 *.mat
 *.dat
 *.hea
@@ -84,11 +80,15 @@ data/processed/*
 *.hdf5
 *.edf
 
-# Trained model weights and checkpoints
-models/*
-!models/.gitkeep
+# Next.js / Node
+node_modules/
+.next/
+out/
+
+# Trained model weights and checkpoints (keep pretrained LEADv2 checkpoints for demo)
 *.pt
 *.pth
+!backend/checkpoints/**/*.pth
 *.onnx
 *.pkl
 *.joblib
