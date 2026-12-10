@@ -648,7 +648,9 @@ class LEADv2Embedding(nn.Module):
 
         # sampling rate embedding
         if fs is not None:
-            fs_ids = torch.tensor([SAMPLING_RATE_TO_ID[int(f)] for f in fs], device=x.device)
+            fs_ids = torch.zeros_like(fs, dtype=torch.long)
+            fs_ids = torch.where(fs == 100, torch.ones_like(fs_ids), fs_ids)
+            fs_ids = torch.where(fs == 50, torch.full_like(fs_ids, 2), fs_ids)
             sr_embed = self.sr_embedding(fs_ids)   # (B, D)
             sr_embed = sr_embed.unsqueeze(1)       # (B, 1, D)
             x = x + sr_embed                       # (B, C*N, D)

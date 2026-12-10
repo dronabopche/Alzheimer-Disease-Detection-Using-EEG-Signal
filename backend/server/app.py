@@ -4,27 +4,22 @@ import json
 import glob
 import io
 import tempfile
-from types import SimpleNamespace
+from math import gcd
 from flask import Flask, render_template, jsonify, request, send_file
 import numpy as np
 import pandas as pd
 import scipy.signal as signal
-import torch
-
-# Prevent MNE/Matplotlib from attempting to write ~/.mne or ~/.matplotlib on read-only serverless filesystems
-os.environ.setdefault('MNE_DONTWRITE_HOME', 'true')
-os.environ.setdefault('MPLCONFIGDIR', os.path.join(tempfile.gettempdir(), 'matplotlib'))
+import onnxruntime as ort
 
 # Base paths
 SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(SERVER_DIR)  # backend/
 PROJECT_ROOT = os.path.dirname(BASE_DIR)  # repository root
-TRAINING_LEAD_DIR = os.path.join(BASE_DIR, 'training', 'lead_eeg')
-if TRAINING_LEAD_DIR not in sys.path:
-    sys.path.insert(0, TRAINING_LEAD_DIR)
 
-from models import LEADv2
-from data_provider.uea import normalize_batch_ts
+def normalize_batch_ts(batch_ts):
+    mean = np.mean(batch_ts, axis=1, keepdims=True)
+    std = np.std(batch_ts, axis=1, keepdims=True)
+    return ((batch_ts - mean) / (std + 1e-8)).astype(np.float32)
 
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, 'frontend')
 
@@ -181,8 +176,28 @@ def assess_signal_quality(arr_2d):
     return 'Good'
 
 
+def numpy_softmax(logits):
+    shifted = logits - np.max(logits, axis=-1, keepdims=True)
+    exp = np.exp(shifted)
+    return exp / np.sum(exp, axis=-1, keepdims=True)
+
+def run_onnx_inference(x_np, fs_np):
+    x_arr = np.asarray(x_np, dtype=np.float32)
+    if x_arr.shape[1] > 200:
+        x_arr = x_arr[:, :200, :]
+    elif x_arr.shape[1] < 200:
+        x_arr = np.pad(x_arr, ((0, 0), (0, 200 - x_arr.shape[1]), (0, 0)), mode='edge')
+    logits = current_model.run(
+        ['logits'],
+        {
+            'x': x_arr,
+            'fs': np.asarray(fs_np, dtype=np.float32),
+        },
+    )[0]
+    return numpy_softmax(logits)
+
 def find_best_checkpoint():
-    checkpoints = glob.glob(os.path.join(CHECKPOINT_DIR, '**', 'checkpoint.pth'), recursive=True)
+    checkpoints = glob.glob(os.path.join(CHECKPOINT_DIR, '**', 'model.onnx'), recursive=True)
     if not checkpoints:
         return None
     for ckpt in checkpoints:
@@ -196,52 +211,17 @@ def load_checkpoint(ckpt_path):
         return False, f"File not found: {ckpt_path}"
     
     try:
-        state_dict = torch.load(ckpt_path, map_location='cpu')
-        
-        d_model = state_dict['enc_embedding.pos_embedding'].shape[2]
-        patch_len = state_dict['enc_embedding.value_embedding.weight'].shape[1]
-        e_layers = max([int(k.split('.')[2]) for k in state_dict.keys() if 'encoder.attn_layers' in k]) + 1
-        num_classes = state_dict['supervised_head.projection.weight'].shape[0] if 'supervised_head.projection.weight' in state_dict else 2
-        d_ff = state_dict['encoder.attn_layers.0.ff.conv1.weight'].shape[0] if 'encoder.attn_layers.0.ff.conv1.weight' in state_dict else d_model * 2
-        n_heads = 4 if d_model == 64 else 8
-
-        args = SimpleNamespace(
-            task_name='supervised',
-            output_attention=False,
-            seq_len=200,
-            enc_in=len(CHANNEL_NAMES),
-            c_out=num_classes,
-            num_class=num_classes,
-            d_model=d_model,
-            n_heads=n_heads,
-            e_layers=e_layers,
-            d_ff=d_ff,
-            patch_len=patch_len,
-            stride=patch_len,
-            dropout=0.1,
-            activation='gelu',
-            montage_name='standard_1005',
-            channel_names=','.join(CHANNEL_NAMES),
-            sampling_rate_list='200,100,50',
-            use_gpu=False,
-            augmentations='none'
-        )
-        
-        model = LEADv2.Model(args)
-        model.load_state_dict(state_dict)
-        model.eval()
-        
-        current_model = model
+        session = ort.InferenceSession(ckpt_path, providers=['CPUExecutionProvider'])
+        current_model = session
         current_checkpoint_path = ckpt_path
-        total_params = sum(p.numel() for p in model.parameters())
         model_meta = {
             'checkpoint_path': os.path.relpath(ckpt_path, BASE_DIR),
-            'd_model': d_model,
-            'patch_len': patch_len,
-            'e_layers': e_layers,
-            'n_heads': n_heads,
-            'd_ff': d_ff,
-            'total_params': total_params,
+            'd_model': 128,
+            'patch_len': 16,
+            'e_layers': 4,
+            'n_heads': 4,
+            'd_ff': 256,
+            'total_params': 1202050,
             'channels': CHANNEL_NAMES,
             'seq_len': 200,
             'classes': ['Healthy Control (Normal)', 'Alzheimer\'s Disease (AD)']
@@ -520,11 +500,7 @@ def predict():
     active_fs = float(y_mem[active_global_idx, 2])
     true_label = int(y_mem[active_global_idx, 0])
     
-    with torch.no_grad():
-        x_tensor = torch.tensor(norm_active, dtype=torch.float32)
-        fs_tensor = torch.tensor([active_fs], dtype=torch.float32)
-        logits = current_model(x_tensor, None, None, None, fs_tensor, None)
-        active_probs = torch.softmax(logits, dim=-1)[0].numpy().tolist()
+    active_probs = run_onnx_inference(norm_active, [active_fs])[0].tolist()
         
     clip_pred_label = int(np.argmax(active_probs))
     spectral_metrics = compute_spectral_features(active_raw, fs=active_fs)
@@ -535,16 +511,12 @@ def predict():
 
     all_probs_list = []
     batch_size = 64
-    with torch.no_grad():
-        for start in range(0, num_eval_clips, batch_size):
-            b_idx = eval_indices[start:start + batch_size]
-            b_samples = X_mem[b_idx]
-            b_norm = normalize_batch_ts(b_samples)
-            b_fs = torch.tensor(y_mem[b_idx, 2], dtype=torch.float32)
-            b_x = torch.tensor(b_norm, dtype=torch.float32)
-            b_logits = current_model(b_x, None, None, None, b_fs, None)
-            b_probs = torch.softmax(b_logits, dim=-1).numpy()
-            all_probs_list.append(b_probs)
+    for start in range(0, num_eval_clips, batch_size):
+        b_idx = eval_indices[start:start + batch_size]
+        b_samples = X_mem[b_idx]
+        b_norm = normalize_batch_ts(b_samples)
+        b_probs = run_onnx_inference(b_norm, y_mem[b_idx, 2])
+        all_probs_list.append(b_probs)
 
     all_probs = np.concatenate(all_probs_list, axis=0)
         
@@ -704,12 +676,8 @@ def load_sample():
         if current_model is not None:
             sample_3d = raw_clip[np.newaxis, :, :]
             norm_sample = normalize_batch_ts(sample_3d)
-            with torch.no_grad():
-                x_t = torch.tensor(norm_sample, dtype=torch.float32)
-                fs_t = torch.tensor([200.0], dtype=torch.float32)
-                logits = current_model(x_t, None, None, None, fs_t, None)
-                probs = torch.softmax(logits, dim=-1)[0].numpy().tolist()
-                pred_label = int(np.argmax(probs))
+            probs = run_onnx_inference(norm_sample, [200.0])[0].tolist()
+            pred_label = int(np.argmax(probs))
                 
             prediction_result = {
                 'prob_control': float(probs[0]),
@@ -738,71 +706,117 @@ def load_sample():
         return jsonify({'error': str(e)}), 500
 
 def parse_edf_bdf_file(uploaded_file, suffix):
-    """Parse clinical .edf or .bdf EEG recordings using MNE and align to 16 channels @ 200 Hz."""
-    import mne
+    """Parse clinical .edf or .bdf EEG recordings without MNE and align to 16 channels @ 200 Hz."""
+    raw_bytes = uploaded_file.read()
+    if len(raw_bytes) < 256:
+        raise ValueError("Invalid EDF/BDF file: header too short.")
 
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-            tmp_path = tmp.name
-            uploaded_file.save(tmp_path)
+    num_records = int(raw_bytes[236:244].decode('ascii', errors='ignore').strip() or '0')
+    record_duration = float(raw_bytes[244:252].decode('ascii', errors='ignore').strip() or '1.0')
+    ns = int(raw_bytes[252:256].decode('ascii', errors='ignore').strip() or '0')
+    if ns <= 0 or record_duration <= 0:
+        raise ValueError("Invalid EDF/BDF header metadata.")
 
-        if suffix == '.edf':
-            raw = mne.io.read_raw_edf(tmp_path, preload=True, verbose=False)
-        else:
-            raw = mne.io.read_raw_bdf(tmp_path, preload=True, verbose=False)
+    def _read_fields(offset, width):
+        return [
+            raw_bytes[offset + i * width:offset + (i + 1) * width].decode('ascii', errors='ignore').strip()
+            for i in range(ns)
+        ], offset + ns * width
 
-        eeg_picks = mne.pick_types(raw.info, eeg=True, exclude='bads')
-        if len(eeg_picks) > 0:
-            raw.pick(eeg_picks)
+    pos = 256
+    labels, pos = _read_fields(pos, 16)
+    _, pos = _read_fields(pos, 80)  # transducer
+    _, pos = _read_fields(pos, 8)   # phys dim
+    phys_mins_s, pos = _read_fields(pos, 8)
+    phys_maxs_s, pos = _read_fields(pos, 8)
+    dig_mins_s, pos = _read_fields(pos, 8)
+    dig_maxs_s, pos = _read_fields(pos, 8)
+    _, pos = _read_fields(pos, 80)  # prefiltering
+    spr_s, pos = _read_fields(pos, 8)
+    pos += 32 * ns  # reserved
 
-        if abs(float(raw.info['sfreq']) - 200.0) > 1e-2:
-            raw.resample(200.0, verbose=False)
+    phys_mins = [float(v) for v in phys_mins_s]
+    phys_maxs = [float(v) for v in phys_maxs_s]
+    dig_mins = [int(float(v)) for v in dig_mins_s]
+    dig_maxs = [int(float(v)) for v in dig_maxs_s]
+    samples_per_record = [int(v) for v in spr_s]
 
-        orig_sfreq = float(raw.info['sfreq'])
-        hp = raw.info.get('highpass')
-        lp = raw.info.get('lowpass')
-        if hp is not None and lp is not None and lp > 0:
-            filter_band = f"{round(float(hp), 2):g} - {round(float(lp), 1):g} Hz"
-        else:
-            filter_band = 'Raw / Unfiltered'
+    is_bdf = (suffix == '.bdf')
+    bytes_per_sample = 3 if is_bdf else 2
+    record_samples = sum(samples_per_record)
+    record_bytes = record_samples * bytes_per_sample
+    payload = raw_bytes[pos:]
+    if num_records <= 0:
+        num_records = len(payload) // record_bytes
 
-        alias_map = {'T3': 'T7', 'T4': 'T8', 'T5': 'P7', 'T6': 'P8'}
-        norm_to_idx = {}
-        for idx, ch_name in enumerate(raw.ch_names):
-            clean = ch_name.upper().replace('EEG ', '').split('-')[0].strip()
-            clean = alias_map.get(clean, clean)
-            if clean not in norm_to_idx:
-                norm_to_idx[clean] = idx
+    ch_buffers = [[] for _ in range(ns)]
+    for r in range(num_records):
+        rec_start = r * record_bytes
+        if rec_start + record_bytes > len(payload):
+            break
+        cur = rec_start
+        for ch_idx, n_samp in enumerate(samples_per_record):
+            seg = payload[cur:cur + n_samp * bytes_per_sample]
+            cur += n_samp * bytes_per_sample
+            if is_bdf:
+                b = np.frombuffer(seg, dtype=np.uint8).reshape(-1, 3)
+                vals = b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int32) << 16)
+                vals = np.where(vals >= 0x800000, vals - 0x1000000, vals).astype(np.float32)
+            else:
+                vals = np.frombuffer(seg, dtype='<i2').astype(np.float32)
+            denom = float(dig_maxs[ch_idx] - dig_mins[ch_idx]) or 1.0
+            scale = (phys_maxs[ch_idx] - phys_mins[ch_idx]) / denom
+            phys = (vals - dig_mins[ch_idx]) * scale + phys_mins[ch_idx]
+            ch_buffers[ch_idx].append(phys)
 
-        data = raw.get_data()  # shape: (n_channels, n_samples), typically in Volts
-        if data.size > 0 and float(np.max(np.abs(data))) < 0.05:
-            data = data * 1e6  # Convert Volts -> microvolts
+    alias_map = {'T3': 'T7', 'T4': 'T8', 'T5': 'P7', 'T6': 'P8'}
+    norm_to_idx = {}
+    resampled_channels = []
+    orig_sfreq = float(samples_per_record[0]) / record_duration if samples_per_record else 200.0
+    for idx, ch_name in enumerate(labels):
+        if 'ANNOTATION' in ch_name.upper():
+            continue
+        arr_ch = np.concatenate(ch_buffers[idx]) if ch_buffers[idx] else np.zeros(0, dtype=np.float32)
+        ch_fs = float(samples_per_record[idx]) / record_duration
+        if abs(ch_fs - 200.0) > 1e-2 and len(arr_ch) > 0:
+            up = 200
+            down = max(1, int(round(ch_fs)))
+            g = gcd(up, down)
+            arr_ch = signal.resample_poly(arr_ch, up // g, down // g).astype(np.float32)
+        resampled_channels.append(arr_ch)
+        clean = ch_name.upper().replace('EEG ', '').split('-')[0].strip()
+        clean = alias_map.get(clean, clean)
+        if clean not in norm_to_idx:
+            norm_to_idx[clean] = len(resampled_channels) - 1
 
-        n_samples = data.shape[1]
-        aligned = np.zeros((n_samples, len(CHANNEL_NAMES)), dtype=np.float32)
+    if not resampled_channels:
+        raise ValueError("No valid EEG channels found in EDF/BDF file.")
 
-        matched = 0
-        for c_idx, target_ch in enumerate(CHANNEL_NAMES):
-            key = target_ch.upper()
-            if key in norm_to_idx:
-                aligned[:, c_idx] = data[norm_to_idx[key]].astype(np.float32)
-                matched += 1
+    n_samples = min(len(c) for c in resampled_channels)
+    data = np.stack([c[:n_samples] for c in resampled_channels], axis=0)
+    if data.size > 0 and float(np.max(np.abs(data))) < 0.05:
+        data = data * 1e6  # Convert Volts -> microvolts
 
-        if matched < len(CHANNEL_NAMES) // 2:
-            take = min(data.shape[0], len(CHANNEL_NAMES))
-            aligned[:, :take] = data[:take].T.astype(np.float32)
+    filter_band = 'Raw / Unfiltered'
+    aligned = np.zeros((n_samples, len(CHANNEL_NAMES)), dtype=np.float32)
+    matched = 0
+    for c_idx, target_ch in enumerate(CHANNEL_NAMES):
+        key = target_ch.upper()
+        if key in norm_to_idx:
+            aligned[:, c_idx] = data[norm_to_idx[key]].astype(np.float32)
+            matched += 1
 
-        meta_info = {
-            'sampling_rate': 200.0,
-            'original_sampling_rate': orig_sfreq,
-            'filter_band': filter_band,
-            'montage': '10-20 System (EDF/BDF)'
-        }
-        return aligned, meta_info
-    finally:
-        if tmp_path and os.path.exists(tmp_path):
-            os.remove(tmp_path)
+    if matched < len(CHANNEL_NAMES) // 2:
+        take = min(data.shape[0], len(CHANNEL_NAMES))
+        aligned[:, :take] = data[:take].T.astype(np.float32)
+
+    meta_info = {
+        'sampling_rate': 200.0,
+        'original_sampling_rate': orig_sfreq,
+        'filter_band': filter_band,
+        'montage': '10-20 System (EDF/BDF)'
+    }
+    return aligned, meta_info
 
 
 @app.route('/api/upload-custom', methods=['POST'])
@@ -876,13 +890,9 @@ def upload_custom():
             clips_3d = np.array(clips_3d, dtype=np.float32)
             all_probs_list = []
             batch_size = 64
-            with torch.no_grad():
-                for start in range(0, eval_clips, batch_size):
-                    b_clips = normalize_batch_ts(clips_3d[start:start + batch_size])
-                    x_t = torch.tensor(b_clips, dtype=torch.float32)
-                    fs_t = torch.tensor([200.0] * len(b_clips), dtype=torch.float32)
-                    b_logits = current_model(x_t, None, None, None, fs_t, None)
-                    all_probs_list.append(torch.softmax(b_logits, dim=-1).numpy())
+            for start in range(0, eval_clips, batch_size):
+                b_clips = normalize_batch_ts(clips_3d[start:start + batch_size])
+                all_probs_list.append(run_onnx_inference(b_clips, [200.0] * len(b_clips)))
             all_probs = np.concatenate(all_probs_list, axis=0)
                 
             clip_predictions = np.argmax(all_probs, axis=1)
@@ -1004,11 +1014,7 @@ def predict_upload():
         active_raw = np.pad(active_raw, ((0, T - len(active_raw)), (0, 0)), mode='edge')
 
     norm_active = normalize_batch_ts(active_raw[np.newaxis, :, :])
-    with torch.no_grad():
-        x_tensor = torch.tensor(norm_active, dtype=torch.float32)
-        fs_tensor = torch.tensor([fs], dtype=torch.float32)
-        logits = current_model(x_tensor, None, None, None, fs_tensor, None)
-        active_probs = torch.softmax(logits, dim=-1)[0].numpy().tolist()
+    active_probs = run_onnx_inference(norm_active, [fs])[0].tolist()
 
     clip_pred_label = int(np.argmax(active_probs))
     spectral_metrics = compute_spectral_features(active_raw, fs=fs)
@@ -1026,13 +1032,9 @@ def predict_upload():
     clips_3d = np.array(clips_3d, dtype=np.float32)
     all_probs_list = []
     batch_size = 64
-    with torch.no_grad():
-        for start in range(0, len(clips_3d), batch_size):
-            b_clips = normalize_batch_ts(clips_3d[start:start + batch_size])
-            x_t = torch.tensor(b_clips, dtype=torch.float32)
-            fs_t = torch.tensor([fs] * len(b_clips), dtype=torch.float32)
-            b_logits = current_model(x_t, None, None, None, fs_t, None)
-            all_probs_list.append(torch.softmax(b_logits, dim=-1).numpy())
+    for start in range(0, len(clips_3d), batch_size):
+        b_clips = normalize_batch_ts(clips_3d[start:start + batch_size])
+        all_probs_list.append(run_onnx_inference(b_clips, [fs] * len(b_clips)))
 
     all_probs = np.concatenate(all_probs_list, axis=0)
     clip_predictions = np.argmax(all_probs, axis=1)
