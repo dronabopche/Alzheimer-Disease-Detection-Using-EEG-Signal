@@ -440,8 +440,10 @@ export default function DiagnosticStudio() {
             setTargetCount(data.subject_level.evaluated_clips);
           }
         }
-      } catch (err: any) {
-        setErrorMessage(err.message || 'Failed to run AI diagnostic');
+      } catch (err: unknown) {
+        setErrorMessage(
+          err instanceof Error && err.message ? err.message : 'Failed to run AI diagnostic'
+        );
       } finally {
         setIsPredicting(false);
       }
@@ -542,8 +544,10 @@ export default function DiagnosticStudio() {
       try {
         const clips = await fetchPatientClipOnly(sid, 0);
         setTargetCount(clips);
-      } catch (err: any) {
-        setErrorMessage(err.message || 'Unable to load subject EEG');
+      } catch (err: unknown) {
+        setErrorMessage(
+          err instanceof Error && err.message ? err.message : 'Unable to load subject EEG'
+        );
       }
     },
     [fetchPatientClipOnly]
@@ -585,6 +589,7 @@ export default function DiagnosticStudio() {
         // Fetch real backend SciPy Welch spectral & signal quality updates (~every 300ms)
         frameTickRef.current += 1;
         if (
+          BACKEND_BASE_URL &&
           frameTickRef.current % 10 === 0 &&
           (mode === 'patient' || mode === 'custom')
         ) {
@@ -731,8 +736,10 @@ export default function DiagnosticStudio() {
         filterBand: data.filter_band || '0.5 - 45 Hz',
         signalQuality: data.signal_quality || 'Good',
       });
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to parse uploaded EEG file');
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error && err.message ? err.message : 'Failed to parse uploaded EEG file'
+      );
     }
   };
 
@@ -850,6 +857,15 @@ export default function DiagnosticStudio() {
   useEffect(() => {
     let active = true;
     const init = async () => {
+      if (!BACKEND_BASE_URL) {
+        if (active) {
+          setErrorMessage(
+            'NEXT_PUBLIC_BACKEND_URL is not configured in the environment.'
+          );
+          setApiReady(true);
+        }
+        return;
+      }
       try {
         const [statusRes, patientsRes] = await Promise.all([
           fetch(apiUrl('/api/status')),
@@ -869,9 +885,7 @@ export default function DiagnosticStudio() {
         }
       } catch {
         if (active) {
-          setErrorMessage(
-            `Backend not reachable on ${BACKEND_BASE_URL || 'the configured API backend'}`
-          );
+          setErrorMessage(`Backend not reachable on ${BACKEND_BASE_URL}`);
         }
       } finally {
         if (active) {
@@ -991,8 +1005,20 @@ export default function DiagnosticStudio() {
             {menuOpen && (
               <div className="absolute right-0 mt-2 w-48 bg-white/95 backdrop-blur-xl border border-slate-200 rounded-lg shadow-lg py-1 z-30 text-xs">
                 <a
-                  href={apiUrl('/api/download-sample/sample_16ch_blank_template.csv')}
-                  onClick={() => setMenuOpen(false)}
+                  href={
+                    BACKEND_BASE_URL
+                      ? apiUrl('/api/download-sample/sample_16ch_blank_template.csv')
+                      : undefined
+                  }
+                  onClick={(e) => {
+                    setMenuOpen(false);
+                    if (!BACKEND_BASE_URL) {
+                      e.preventDefault();
+                      setErrorMessage(
+                        'NEXT_PUBLIC_BACKEND_URL is not configured in the environment.'
+                      );
+                    }
+                  }}
                   className="flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-slate-100"
                 >
                   <ExportIcon className="h-3.5 w-3.5 text-slate-500" />

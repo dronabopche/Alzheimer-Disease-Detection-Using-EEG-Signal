@@ -4,8 +4,11 @@ import pandas as pd
 import torch
 from itertools import repeat
 from scipy.signal import butter, lfilter, filtfilt, resample
-from sklearn.preprocessing import StandardScaler, MinMaxScaler
-from sklearn.utils import shuffle
+try:
+    from sklearn.preprocessing import StandardScaler, MinMaxScaler
+    from sklearn.utils import shuffle
+except ImportError:
+    StandardScaler = MinMaxScaler = shuffle = None
 
 
 def collate_fn(data, max_len=None):

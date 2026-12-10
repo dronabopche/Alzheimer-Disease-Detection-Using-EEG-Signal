@@ -11,6 +11,10 @@ import pandas as pd
 import scipy.signal as signal
 import torch
 
+# Prevent MNE/Matplotlib from attempting to write ~/.mne or ~/.matplotlib on read-only serverless filesystems
+os.environ.setdefault('MNE_DONTWRITE_HOME', 'true')
+os.environ.setdefault('MPLCONFIGDIR', os.path.join(tempfile.gettempdir(), 'matplotlib'))
+
 # Base paths
 SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(SERVER_DIR)  # backend/
@@ -57,7 +61,11 @@ def _add_cors_headers(response):
 DATASET_DIR = os.path.join(PROJECT_ROOT, 'resources', 'data', 'eeg', 'APAVA')
 CHECKPOINT_DIR = os.path.join(BASE_DIR, 'checkpoints')
 SAMPLE_DIR = os.path.join(PROJECT_ROOT, 'resources', 'data', 'samples')
-os.makedirs(SAMPLE_DIR, exist_ok=True)
+try:
+    os.makedirs(SAMPLE_DIR, exist_ok=True)
+except OSError:
+    # Serverless deployments (e.g. Vercel) mount the application bundle read-only.
+    pass
 
 # Global model, continuous EEG cache & uploaded EEG state
 current_model = None
@@ -256,12 +264,24 @@ def add_header(response):
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    if app.template_folder and os.path.isfile(os.path.join(app.template_folder, 'index.html')):
+        return render_template('index.html')
+    return jsonify({
+        'service': 'LEAD-AI EEG Diagnostic Backend',
+        'status': 'ok',
+        'model_loaded': current_model is not None,
+        'checkpoint': model_meta.get('checkpoint_path'),
+        'dataset_available': os.path.exists(os.path.join(DATASET_DIR, 'meta.json')),
+    })
 
 @app.route('/diagnostic')
 @app.route('/studio')
 def diagnostic():
-    return render_template('diagnostic.html')
+    if app.template_folder and os.path.isfile(os.path.join(app.template_folder, 'diagnostic.html')):
+        return render_template('diagnostic.html')
+    return jsonify({
+        'error': 'Diagnostic UI is hosted separately in the Next.js frontend (/diagnostic).'
+    }), 404
 
 @app.route('/api/status', methods=['GET'])
 def get_status():
@@ -1046,10 +1066,19 @@ def predict_upload():
 
 @app.route('/api/download-sample/<filename>', methods=['GET'])
 def download_sample_file(filename):
-    file_path = os.path.join(SAMPLE_DIR, filename)
-    if not os.path.exists(file_path):
-        return jsonify({'error': 'File not found'}), 404
-    return send_file(file_path, as_attachment=True, download_name=filename)
+    safe_name = os.path.basename(filename)
+    file_path = os.path.join(SAMPLE_DIR, safe_name)
+    if os.path.exists(file_path):
+        return send_file(file_path, as_attachment=True, download_name=safe_name)
+    if safe_name == 'sample_16ch_blank_template.csv':
+        csv_bytes = ('timestamp_sec,' + ','.join(CHANNEL_NAMES) + '\r\n').encode('utf-8')
+        return send_file(
+            io.BytesIO(csv_bytes),
+            mimetype='text/csv',
+            as_attachment=True,
+            download_name=safe_name,
+        )
+    return jsonify({'error': 'File not found'}), 404
 
 if __name__ == '__main__':
     host = os.environ.get('HOST', '0.0.0.0')

@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
-const backendUrl = (
-  process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:5000"
-).replace(/\/+$/, "");
+const backendUrl = (process.env.NEXT_PUBLIC_BACKEND_URL ?? "")
+  .trim()
+  .replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   turbopack: {
@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
     },
   },
   async rewrites() {
+    if (!backendUrl) {
+      return [];
+    }
     return [
       {
         source: "/api/:path*",

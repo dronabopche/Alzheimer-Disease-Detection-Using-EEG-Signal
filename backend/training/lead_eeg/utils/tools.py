@@ -1,22 +1,24 @@
 from torch.utils.data import Sampler
 import numpy as np
 import torch
-import matplotlib.pyplot as plt
 import math
 import os
 import random
 from collections import Counter
-from sklearn.metrics import accuracy_score
-from sklearn.metrics import precision_score
-from sklearn.metrics import recall_score
-from sklearn.metrics import f1_score
-from sklearn.metrics import roc_auc_score
-from sklearn.metrics import average_precision_score
-from sklearn.metrics import confusion_matrix
-from sklearn.preprocessing import label_binarize
+try:
+    from sklearn.metrics import accuracy_score
+    from sklearn.metrics import precision_score
+    from sklearn.metrics import recall_score
+    from sklearn.metrics import f1_score
+    from sklearn.metrics import roc_auc_score
+    from sklearn.metrics import average_precision_score
+    from sklearn.metrics import confusion_matrix
+    from sklearn.preprocessing import label_binarize
+except ImportError:
+    accuracy_score = precision_score = recall_score = f1_score = None
+    roc_auc_score = average_precision_score = confusion_matrix = None
+    label_binarize = None
 import mne
-
-plt.switch_backend('agg')
 
 
 def adjust_learning_rate(optimizer, epoch, args):
@@ -95,6 +97,8 @@ def visual(true, preds=None, name='./pic/test.pdf'):
     """
     Results visualization
     """
+    import matplotlib.pyplot as plt
+    plt.switch_backend('agg')
     plt.figure()
     plt.plot(true, label='GroundTruth', linewidth=2)
     if preds is not None:
